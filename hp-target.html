@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mode Siaga Anti-Hilang</title>
+  <style>
+    body { 
+      font-family: sans-serif; background: #0f172a; color: #f8fafc; 
+      display: flex; flex-direction: column; align-items: center; justify-content: center; 
+      height: 100vh; margin: 0; text-align: center; padding: 20px;
+    }
+    button { 
+      padding: 16px 28px; font-size: 16px; font-weight: bold; 
+      background: #22c55e; color: white; border: none; border-radius: 10px; cursor: pointer; 
+    }
+    .status-box { 
+      margin-top: 20px; padding: 15px; background: #1e293b; 
+      border-radius: 8px; width: 100%; max-width: 350px; font-size: 14px; line-height: 1.6;
+    }
+    .alarm-active { background: #dc2626 !important; animation: blink 0.5s infinite; }
+    @keyframes blink { 50% { opacity: 0.5; } }
+  </style>
+</head>
+<body>
+
+  <h2>🛡️ Sistem Pelacak & Alarm Web</h2>
+  <p>Tekan tombol di bawah sebelum meninggalkan HP. Jangan tutup browser ini.</p>
+  <button id="btnAktif" onclick="aktifkanModeSiaga()">Aktifkan Mode Siaga</button>
+
+  <div class="status-box" id="statusBox">Status: Belum Aktif</div>
+
+  <script type="module">
+    import { initializeApp } from "https://gstatic.com";
+    import { getDatabase, ref, update, onValue } from "https://gstatic.com";
+
+    // GANTI DENGAN CONFIG FIREBASE ANDA
+    const firebaseConfig = {
+      apiKey: "API_KEY_ANDA",
+      authDomain: "PROJECT_https://firebaseapp.com",
+      databaseURL: "https://PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "PROJECT_ID",
+      storageBucket: "PROJECT_https://appspot.com",
+      messagingSenderId: "SENDER_ID",
+      appId: "APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const deviceRef = ref(db, 'perangkat/hp_saya');
+
+    let audioCtx = null;
+    let oscillator = null;
+    let alarmInterval = null;
+    let wakeLock = null;
+
+    // Fungsi membunyikan sirine nyaring menggunakan Web Audio API
+    function mulaiSirine() {
+      if (oscillator) return; // Sudah berbunyi
+      document.body.classList.add("alarm-active");
+
+      oscillator = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+      
+      oscillator.type = 'sawtooth'; // Gelombang suara paling nyaring/tajam
+      oscillator.frequency.setValueAtTime(880, audioCtx.currentTime);
+      gainNode.gain.setValueAtTime(1.0, audioCtx.currentTime); // Volume maksimal
+
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      oscillator.start();
+
+      // Efek sirine naik-turun
+      let high = true;
+      alarmInterval = setInterval(() => {
+        if (oscillator) {
+          oscillator.frequency.setValueAtTime(high ? 1200 : 750, audioCtx.currentTime);
+          high = !high;
+        }
+      }, 400);
+    }
+
+    function hentikanSirine() {
+      document.body.classList.remove("alarm-active");
+      if (oscillator) {
+        oscillator.stop();
+        oscillator.disconnect();
+        oscillator = null;
+      }
+      if (alarmInterval) {
+        clearInterval(alarmInterval);
+        alarmInterval = null;
+      }
+    }
+
+    window.aktifkanModeSiaga = async function() {
+      const statusBox = document.getElementById("statusBox");
+      document.getElementById("btnAktif").style.display = "none";
+
+      // 1. Buka izin Audio Browser (wajib dipicu klik user pertama kali)
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') {
+        await audioCtx.resume();
+      }
+
+      // 2. Aktifkan Screen Wake Lock agar layar HP tidak mati/tidur
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (err) {
+        console.log("WakeLock tidak didukung/gagal:", err);
+      }
+
+      // 3. Mulai lacak GPS terus-menerus
+      if ("geolocation" in navigator) {
+        navigator.geolocation.watchPosition(
+          (pos) => {
+            const lat = pos.coords.latitude;
+            const lng = pos.coords.longitude;
+            const waktu = new Date().toLocaleTimeString('id-ID');
+
+            update(deviceRef, {
+              latitude: lat,
+              longitude: lng,
+              terakhir_update: waktu,
+              status_online: true
+            });
+
+            statusBox.innerHTML = `✅ <b>Mode Siaga Aktif</b><br>Koordinat: ${lat.toFixed(5)}, ${lng.toFixed(5)}<br>Update: ${waktu}`;
+          },
+          (err) => {
+            statusBox.innerHTML = `❌ Error GPS: ${err.message}`;
+          },
+          { enableHighAccuracy: true, maximumAge: 0 }
+        );
+      }
+
+      // 4. Dengarkan perintah alarm jarak jauh dari website kontrol
+      onValue(deviceRef, (snapshot) => {
+        const data = snapshot.val();
+        if (data && data.bunyikan_alarm === true) {
+          mulaiSirine();
+        } else {
+          hentikanSirine();
+        }
+      });
+    };
+  </script>
+</body>
+</html>

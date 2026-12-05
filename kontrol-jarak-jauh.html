@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kontrol Pelacak HP Jarak Jauh</title>
+  <link rel="stylesheet" href="https://unpkg.com" />
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    .header { 
+      padding: 14px 20px; background: #0f172a; color: white; 
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    button { padding: 10px 18px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 14px; }
+    .btn-alarm { background: #ef4444; color: white; }
+    .btn-stop { background: #475569; color: white; }
+    #map { height: calc(100vh - 64px); width: 100%; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div id="info">Menghubungkan ke server...</div>
+    <div>
+      <button class="btn-alarm" onclick="kirimPerintahAlarm(true)">🔊 BUNYIKAN HP</button>
+      <button class="btn-stop" onclick="kirimPerintahAlarm(false)">🔇 MATIKAN SUARA</button>
+    </div>
+  </div>
+  <div id="map"></div>
+
+  <script src="https://unpkg.com"></script>
+  <script type="module">
+    import { initializeApp } from "https://gstatic.com";
+    import { getDatabase, ref, onValue, update } from "https://gstatic.com";
+
+    // GANTI DENGAN CONFIG FIREBASE YANG SAMA
+    const firebaseConfig = {
+      apiKey: "API_KEY_ANDA",
+      authDomain: "PROJECT_https://firebaseapp.com",
+      databaseURL: "https://PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "PROJECT_ID",
+      storageBucket: "PROJECT_https://appspot.com",
+      messagingSenderId: "SENDER_ID",
+      appId: "APP_ID"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const deviceRef = ref(db, 'perangkat/hp_saya');
+
+    const map = L.map('map').setView([-2.5489, 118.0149], 5);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    let marker = null;
+
+    // Pantau koordinat HP secara real-time
+    onValue(deviceRef, (snapshot) => {
+      const data = snapshot.val();
+      if (data && data.latitude && data.longitude) {
+        const statusAlarm = data.bunyikan_alarm ? "🔊 SIRINE MENYALA" : "Normal";
+        document.getElementById("info").innerHTML = 
+          `📍 <b>${data.latitude.toFixed(5)}, ${data.longitude.toFixed(5)}</b> | Update: ${data.terakhir_update} | Status: ${statusAlarm}`;
+
+        if (!marker) {
+          marker = L.marker([data.latitude, data.longitude]).addTo(map)
+            .bindPopup("Posisi HP Anda").openPopup();
+          map.setView([data.latitude, data.longitude], 17);
+        } else {
+          marker.setLatLng([data.latitude, data.longitude]);
+          map.panTo([data.latitude, data.longitude]);
+        }
+      }
+    });
+
+    // Kirim perintah bunyikan / matikan alarm ke HP
+    window.kirimPerintahAlarm = function(nyalakan) {
+      update(deviceRef, { bunyikan_alarm: nyalakan });
+    };
+  </script>
+</body>
+</html>
